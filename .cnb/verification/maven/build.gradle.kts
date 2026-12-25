@@ -11,7 +11,6 @@ plugins {
 
 val prismVersion = providers.gradleProperty("prismVersion").get()
 val androidLibraries = listOf(
-    "prism-motion",
     "prism-motion-core",
     "prism-motion-compose",
     "prism-motion-engine-kap",
