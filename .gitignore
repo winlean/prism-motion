@@ -1,0 +1,15 @@
+# Gradle / Kotlin
+.gradle/
+.kotlin/
+.cxx/
+build/
+local.properties
+
+# IDE
+.idea/
+*.iml
+
+# demo-desktop 生成的演示资产
+demo-data/
+
+.DS_Store

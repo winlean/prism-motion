@@ -1,0 +1,62 @@
+include:
+  - https://cnb.cool/zxhhyj.com/ci-templates/-/blob/main/java.yml
+  - https://cnb.cool/zxhhyj.com/ci-templates/-/blob/main/maven.yml
+  - https://cnb.cool/zxhhyj.com/ci-templates/-/blob/main/android.yml
+  - .cnb/steps/check.yml
+  - .cnb/steps/publish.yml
+
+main:
+  push:
+    - name: verify
+      runner: !reference [.cnb-runner-small]
+      env: &env
+        GRADLE_USER_HOME: !reference [.cnb-gradle-user-home]
+        CI_GRADLE: !reference [.cnb-gradle-command]
+        CI_MAVEN_PUBLIC_URL: !reference [.cnb-maven-public-url]
+        GRADLE_JVMARGS: !reference [.cnb-gradle-jvmargs-small]
+        KOTLIN_DAEMON_JVMARGS: !reference [.cnb-kotlin-jvmargs-small]
+        GRADLE_MAX_WORKERS: "2"
+        CI_APT_PACKAGES: openjdk-17-jdk-headless nodejs
+        ANDROID_HOME: !reference [.cnb-android-home]
+        CI_ANDROID_BUILD_TOOLS: 37.0.0
+        CI_ANDROID_PLATFORM_TOOLS: "true"
+        CI_ANDROID_NDK_VERSION: 28.2.13676358
+        CI_ANDROID_CMAKE_VERSION: 3.22.1
+        ROBOLECTRIC_REPO_URL: !reference [.cnb-maven-public-url]
+        CI_TEST_MAX_HEAP: 768m
+        CI_TEST_MAX_FORKS: "1"
+      docker: &docker
+        image: !reference [.cnb-image-jdk25]
+        volumes: !reference [.cnb-cache-volumes]
+      stages: &verifyStages
+        - !reference [.cnb-prepare-system]
+        - !reference [.cnb-prepare-gradle]
+        - !reference [.cnb-prepare-maven]
+        - !reference [.cnb-prepare-android]
+        - !reference [.step-check]
+
+  pull_request:
+    - name: verify
+      runner: !reference [.cnb-runner-small]
+      env: *env
+      docker:
+        image: !reference [.cnb-image-jdk25]
+        volumes: !reference [.cnb-cache-volumes-readonly]
+      stages: *verifyStages
+
+"v*":
+  tag_push:
+    - name: release
+      runner: !reference [.cnb-runner-small]
+      env:
+        <<: *env
+        RELEASE_MODE: publish
+        MAVEN_REPO_URL: !reference [.cnb-maven-repo-url]
+      docker: *docker
+      stages:
+        - !reference [.cnb-prepare-system]
+        - !reference [.cnb-prepare-gradle]
+        - !reference [.cnb-prepare-maven]
+        - !reference [.cnb-prepare-android]
+        - !reference [.step-check]
+        - !reference [.step-publish]

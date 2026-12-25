@@ -1,0 +1,21 @@
+.step-check:
+  name: Verify Prism and SDK releases
+  script: |
+    bash <<'BASH_STEP'
+    set -euo pipefail
+    : "${ANDROID_HOME:?Android preparation stage is required}"
+    export ANDROID_SDK_ROOT="$ANDROID_HOME"
+    export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/${CI_ANDROID_NDK_VERSION:?}"
+    gradle=${CI_GRADLE:?Gradle preparation stage is required}
+    gradle_args=(--no-daemon --no-parallel --console=plain
+        --max-workers="${GRADLE_MAX_WORKERS:?}"
+        -Dorg.gradle.jvmargs="${GRADLE_JVMARGS:?}"
+        -Dkotlin.daemon.jvmargs="${KOTLIN_DAEMON_JVMARGS:?}")
+    node thirdparty/prism-sdk/verify_snapshot.mjs
+    "$gradle" "${gradle_args[@]}" checkAll
+    "$gradle" "${gradle_args[@]}" -p thirdparty/prism-sdk/kap \
+        :kap-core:test :kap-android:testDebugUnitTest :kap-compose:testDebugUnitTest
+    "$gradle" "${gradle_args[@]}" -p thirdparty/prism-sdk/vap \
+        :vap-core:jvmTest :vap-decode-api:jvmTest :vap-decode-jvm:jvmTest :vap-compose:jvmTest
+    BASH_STEP
+  timeout: 120m

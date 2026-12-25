@@ -1,0 +1,177 @@
+name: Publish Maven Artifacts
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to publish (e.g. 0.1.0-SNAPSHOT or 1.0.0)'
+        required: true
+        default: '0.1.0-SNAPSHOT'
+        type: string
+      clean_snapshot:
+        description: 'Replace previous files for the same SNAPSHOT version'
+        required: true
+        default: true
+        type: boolean
+      run_tests:
+        description: 'Run CI verification before publishing'
+        required: true
+        default: true
+        type: boolean
+      overwrite_release:
+        description: 'Allow overwriting an existing non-SNAPSHOT version'
+        required: true
+        default: false
+        type: boolean
+
+concurrency:
+  group: prism-motion-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.event_name != 'workflow_dispatch' || inputs.run_tests
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Stage, Verify Consumers & Publish to winlean/maven-repo
+    needs: verify
+    if: always() && (needs.verify.result == 'success' || needs.verify.result == 'skipped')
+    runs-on: ubuntu-latest
+    env:
+      GRADLE_MAX_WORKERS: '4'
+    steps:
+      - name: Determine publish parameters
+        id: meta
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            ver="${{ inputs.version }}"
+            clean="${{ inputs.clean_snapshot }}"
+            overwrite="${{ inputs.overwrite_release }}"
+          elif [[ "${{ github.ref_type }}" == "tag" && "${{ github.ref_name }}" == v* ]]; then
+            ver="${GITHUB_REF_NAME#v}"
+            clean="false"
+            overwrite="false"
+          else
+            ver="0.1.0-SNAPSHOT"
+            clean="true"
+            overwrite="false"
+          fi
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "clean_snapshot=$clean" >> "$GITHUB_OUTPUT"
+          echo "overwrite_release=$overwrite" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          path: src
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Cache Android SDK & NDK
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches/prism-motion
+          key: prism-sdk-${{ runner.os }}-${{ hashFiles('src/gradle/libs.versions.toml') }}
+
+      - name: Install Android SDK, NDK and CMake
+        working-directory: src
+        run: bash .github/scripts/setup-android-sdk.sh
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Stage KAP, VAP and Prism publications and verify consumers
+        working-directory: src
+        env:
+          PUBLISH_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          bash -euo pipefail <<'EOF'
+          staging=$(mktemp -d /tmp/prism-stage.XXXXXXXX)
+          echo "PRISM_STAGING_DIR=$staging" >> "$GITHUB_ENV"
+          gradle_args=(--no-daemon --console=plain --max-workers="$GRADLE_MAX_WORKERS" "-PreleaseVersion=$PUBLISH_VERSION" -PuseGoogleMavenMirror=true)
+
+          for sdk in kap vap; do
+            env -u CI -u GITHUB_ACTIONS ./gradlew "${gradle_args[@]}" -p "thirdparty/prism-sdk/$sdk" \
+              "-PstagingRepository=$staging/sdk" -PskipSigning=true stageSdkPublications
+          done
+
+          published_sdk_args=(-PprismUsePublishedSdk=true -PreleaseStrictDependencies=true "-PdependencyRepositoryUrl=file://$staging/sdk")
+          env -u CI -u GITHUB_ACTIONS ./gradlew "${gradle_args[@]}" "${published_sdk_args[@]}" \
+            "-PstagingRepository=$staging/prism" -PskipSigning=true stageReleaseArtifacts
+
+          ./gradlew "${gradle_args[@]}" -p .cnb/verification/maven \
+            "-PprismVersion=$PUBLISH_VERSION" "-PprismRepositoryUrl=file://$staging/prism" \
+            "-PsdkRepositoryUrl=file://$staging/sdk" :jvm:run :android:assembleDebug
+          EOF
+
+      - name: Configure SSH deploy key for winlean/maven-repo
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.MAVEN_REPO_DEPLOY_KEY }}
+
+      - name: Merge and push to winlean/maven-repo
+        env:
+          PUBLISH_VERSION: ${{ steps.meta.outputs.version }}
+          CLEAN_SNAPSHOT: ${{ steps.meta.outputs.clean_snapshot }}
+          OVERWRITE_RELEASE: ${{ steps.meta.outputs.overwrite_release }}
+        run: |
+          git clone --depth 1 git@github.com:winlean/maven-repo.git maven-repo
+          merge_args=(--repo-dir maven-repo)
+          if [[ "$CLEAN_SNAPSHOT" == "true" ]]; then
+            merge_args+=(--clean-snapshot)
+          fi
+          if [[ "$OVERWRITE_RELEASE" == "true" ]]; then
+            merge_args+=(--overwrite-release)
+          fi
+
+          # KAP/VAP SDK snapshot uses fixed version 1.0.0-alpha02; only merge when not yet present
+          # (or when overwrite_release is explicitly requested).
+          if [[ ! -d "maven-repo/com/zxhhyj/kap-core/1.0.0-alpha02" || "$OVERWRITE_RELEASE" == "true" ]]; then
+            python3 maven-repo/scripts/manage_static_maven.py merge --staging "$PRISM_STAGING_DIR/sdk" "${merge_args[@]}"
+          else
+            echo "KAP/VAP 1.0.0-alpha02 already exists in maven-repo; skipping sdk merge."
+          fi
+
+          python3 maven-repo/scripts/manage_static_maven.py merge --staging "$PRISM_STAGING_DIR/prism" "${merge_args[@]}"
+          python3 maven-repo/scripts/manage_static_maven.py index --repo-dir maven-repo
+
+          rm -rf "$PRISM_STAGING_DIR"
+
+          cd maven-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to publish."
+            exit 0
+          fi
+          git commit -m "Publish prism-motion ${PUBLISH_VERSION} (${{ github.sha }})"
+          for attempt in 1 2 3 4 5; do
+            if git push origin main; then
+              exit 0
+            fi
+            git pull --rebase origin main
+          done
+          echo "Failed to push to winlean/maven-repo after retries" >&2
+          exit 1

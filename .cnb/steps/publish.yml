@@ -1,0 +1,116 @@
+.step-publish:
+  name: Stage, verify and publish the release artifacts
+  script: |
+    bash <<'BASH_STEP'
+    set -euo pipefail
+    mode=${RELEASE_MODE:-stage}
+    : "${ANDROID_HOME:?Android preparation stage is required}"
+    export ANDROID_SDK_ROOT="$ANDROID_HOME"
+    export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/${CI_ANDROID_NDK_VERSION:?}"
+    gradle=${CI_GRADLE:?Gradle preparation stage is required}
+    gradle_args=(--no-daemon --no-parallel --console=plain
+        --max-workers="${GRADLE_MAX_WORKERS:?}"
+        -Dorg.gradle.jvmargs="${GRADLE_JVMARGS:?}"
+        -Dkotlin.daemon.jvmargs="${KOTLIN_DAEMON_JVMARGS:?}")
+
+    if [[ "${CNB_EVENT:-}" == tag_push ]]; then
+        release_version="${CNB_BRANCH#v}"
+    else
+        release_version="${RELEASE_VERSION:-}"
+        [[ -n "$release_version" ]] || { printf 'RELEASE_VERSION is required outside tag_push\n' >&2; exit 1; }
+    fi
+    [[ "$release_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)(0[1-9]|[1-9][0-9]))?$ ]]
+    gradle_args+=("-PreleaseVersion=$release_version")
+    for sdk in kap vap; do
+        sdk_version=$(awk -F '"' -v key="$sdk" '$0 ~ "^" key "[[:space:]]*=" { print $2 }' gradle/libs.versions.toml)
+        [[ -n "$sdk_version" && "$(sed -n 's/^version=//p' "thirdparty/prism-sdk/$sdk/gradle.properties" | tr -d '\r')" == "$sdk_version" ]] || {
+            printf 'Catalog version does not match %s SDK\n' "$sdk" >&2
+            exit 1
+        }
+    done
+    case "$mode" in
+        stage)
+            : "${RELEASE_STAGING_DIR:?RELEASE_STAGING_DIR is required to stage}" ;;
+        publish)
+            [[ "${CNB_EVENT:-}" == tag_push && "${CNB_IS_TAG:-}" == true && "${CNB_REPO_SLUG:-}" == zxhhyj.com/prism-motion ]] || {
+                printf 'Publication is restricted to tag pushes in zxhhyj.com/prism-motion\n' >&2
+                exit 1
+            }
+            [[ "${CNB_BRANCH:-}" == "v$release_version" && "$(git rev-parse HEAD)" == "${CNB_COMMIT:-}" ]] || exit 1
+            [[ "${MAVEN_REPO_URL:?}" == 'https://maven.cnb.cool/zxhhyj.com/maven/-/packages/' ]] || {
+                printf 'Unexpected Maven release repository\n' >&2
+                exit 1
+            }
+            : "${CNB_TOKEN:?CNB_TOKEN is required to publish}" ;;
+        *) printf 'Unknown release mode: %s\n' "$mode" >&2; exit 2 ;;
+    esac
+
+    staging=$(mktemp -d /tmp/prism-stage.XXXXXXXX)
+    trap 'rm -rf -- "${staging:?}"' EXIT
+    printf '\n==> Stage KAP and VAP SDK publications\n'
+    for sdk in kap vap; do
+        env -u CI -u GITHUB_ACTIONS "$gradle" "${gradle_args[@]}" -p "thirdparty/prism-sdk/$sdk" \
+            -PstagingRepository="$staging/sdk" -PskipSigning=true stageSdkPublications
+    done
+    node - "$staging/sdk" <<'NODE'
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const manifest = JSON.parse(fs.readFileSync('thirdparty/prism-sdk/PROVENANCE.json', 'utf8'));
+    const { group, version } = manifest.release;
+    const directory = path.join(process.argv[2], ...group.split('.'));
+    const expected = Object.values(manifest.sdks).flatMap(sdk => sdk.expectedArtifactIds).sort();
+    const actual = fs.readdirSync(directory).filter(artifact => {
+        const pom = path.join(directory, artifact, version, `${artifact}-${version}.pom`);
+        return fs.existsSync(pom) && fs.statSync(pom).size > 0;
+    }).sort();
+    if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error('Unexpected staged SDK artifacts: ' + actual.join(', '));
+    console.log(`Verified ${actual.length} SDK Maven coordinates`);
+    NODE
+    verify_native_sources() {
+        local sdk=$1 module=$2 sdk_version archive target
+        sdk_version=$(sed -n 's/^version=//p' "thirdparty/prism-sdk/$sdk/gradle.properties" | tr -d '\r')
+        archive="$staging/sdk/com/zxhhyj/$module/$sdk_version/$module-$sdk_version-sources.jar"
+        target="$staging/native-source-check/$module"
+        mkdir -p "$target"
+        unzip -q "$archive" 'native/*' -d "$target"
+        diff -qr "thirdparty/prism-sdk/$sdk/$module/src/main/cpp" "$target/native"
+    }
+    verify_native_sources kap kap-android
+    verify_native_sources vap vap-vk-android
+    published_sdk_args=(-PprismUsePublishedSdk=true -PreleaseStrictDependencies=true "-PdependencyRepositoryUrl=file://$staging/sdk")
+    printf '\n==> Stage exactly the Prism release publications against staged SDKs\n'
+    env -u CI -u GITHUB_ACTIONS "$gradle" "${gradle_args[@]}" "${published_sdk_args[@]}" \
+        -PstagingRepository="$staging/prism" -PskipSigning=true stageReleaseArtifacts
+    printf '\n==> Build independent Maven consumers\n'
+    "$gradle" "${gradle_args[@]}" -p .cnb/verification/maven \
+        "-PprismVersion=$release_version" "-PprismRepositoryUrl=file://$staging/prism" \
+        "-PsdkRepositoryUrl=file://$staging/sdk" :jvm:run :android:assembleDebug
+
+    if [[ "$mode" == stage ]]; then
+        mkdir -p "$RELEASE_STAGING_DIR"
+        cp -a -- "$staging/sdk" "$staging/prism" "$RELEASE_STAGING_DIR"/
+        printf 'Staged release publications into %s\n' "$RELEASE_STAGING_DIR"
+        exit 0
+    fi
+
+    printf '\n==> Confirm staged Maven versions are unused\n'
+    shopt -s nullglob
+    for directory in "$staging/sdk" "$staging/prism"; do
+        poms=("$directory"/com/zxhhyj/*/*/*.pom)
+        (( ${#poms[@]} > 0 )) || exit 1
+        for pom in "${poms[@]}"; do
+            relative=${pom#"$directory"/}
+            status=$(curl --silent --show-error --max-time 30 --proto '=https' --head --output /dev/null --write-out '%{http_code}' \
+                -u "cnb:$CNB_TOKEN" "$MAVEN_REPO_URL$relative")
+            [[ "$status" == 404 ]] || { printf 'Cannot publish %s: expected an unused version (HTTP %s)\n' "$relative" "$status" >&2; exit 1; }
+        done
+    done
+    export ORG_GRADLE_PROJECT_publishRepoUrl="$MAVEN_REPO_URL"
+    export ORG_GRADLE_PROJECT_publishUsername=cnb
+    export ORG_GRADLE_PROJECT_publishPassword="$CNB_TOKEN"
+    for sdk in kap vap; do
+        "$gradle" "${gradle_args[@]}" -p "thirdparty/prism-sdk/$sdk" publishSdkPublications
+    done
+    "$gradle" "${gradle_args[@]}" "${published_sdk_args[@]}" publishReleaseArtifacts
+    BASH_STEP
+  timeout: 120m
