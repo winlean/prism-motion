@@ -176,7 +176,12 @@ if (stagingRepository != null) {
         doLast {
             val groupDirectory = releaseRepository.resolve("com/zxhhyj")
             val actualArtifacts = groupDirectory.listFiles().orEmpty().filter { artifact ->
-                artifact.resolve("$releaseVersion/${artifact.name}-$releaseVersion.pom").let { it.isFile && it.length() > 0 }
+                val versionDir = artifact.resolve(releaseVersion)
+                if (releaseVersion.endsWith("-SNAPSHOT")) {
+                    versionDir.listFiles().orEmpty().any { it.isFile && it.name.endsWith(".pom") && it.length() > 0 }
+                } else {
+                    versionDir.resolve("${artifact.name}-$releaseVersion.pom").let { it.isFile && it.length() > 0 }
+                }
             }.map { it.name }.toSet()
             check(actualArtifacts == expectedArtifacts) { "Unexpected staged Prism artifacts: $actualArtifacts; expected $expectedArtifacts" }
             logger.lifecycle("Verified ${actualArtifacts.size} Prism Maven coordinates")
