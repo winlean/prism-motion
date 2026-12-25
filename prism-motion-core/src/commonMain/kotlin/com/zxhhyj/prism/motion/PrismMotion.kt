@@ -1,5 +1,7 @@
 package com.zxhhyj.prism.motion
 
+import kotlin.jvm.JvmInline
+
 /**
  * 一次动画的来源。引擎只按能力声明自己支持哪些来源，不做静默降级。
  *
