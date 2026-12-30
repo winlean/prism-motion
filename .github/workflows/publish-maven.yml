@@ -11,10 +11,10 @@ on:
       version:
         description: 'Version to publish (e.g. 0.1.0-SNAPSHOT or 1.0.0)'
         required: true
-        default: '0.1.0-SNAPSHOT'
+        default: '0.1.0-alpha.1'
         type: string
       clean_snapshot:
-        description: 'Replace previous files for the same SNAPSHOT version'
+        description: 'Replace previous files for the same pre-release version'
         required: true
         default: true
         type: boolean
@@ -24,7 +24,7 @@ on:
         default: true
         type: boolean
       overwrite_release:
-        description: 'Allow overwriting an existing non-SNAPSHOT version'
+        description: 'Allow overwriting an existing release version'
         required: true
         default: false
         type: boolean
@@ -41,7 +41,7 @@ jobs:
   publish:
     name: Stage, Verify Consumers & Publish to winlean/maven-repo
     needs: verify
-    if: always() && (needs.verify.result == 'success' || needs.verify.result == 'skipped')
+    if: always() && (needs.verify.result == 'success' || needs.verify.result == 'skipped') && (github.event_name == 'workflow_dispatch' || (github.ref_type == 'tag' && startsWith(github.ref_name, 'v')))
     runs-on: ubuntu-latest
     env:
       GRADLE_MAX_WORKERS: '4'
