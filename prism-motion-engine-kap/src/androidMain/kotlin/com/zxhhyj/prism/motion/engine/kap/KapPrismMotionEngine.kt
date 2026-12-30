@@ -126,6 +126,7 @@ private class KapAnimationResource(private val context: Context, internal val pl
      */
     override fun applyRememberedPlayback(repeatCount: Int, autoPlay: Boolean) {
         parkedPreparation = null
+        require(repeatCount >= -1) { "repeatCount must be >= -1: $repeatCount" }
         setRepeatCount(repeatCount)
         if (autoPlay) play() else pause()
     }
