@@ -1,3 +1,4 @@
+import com.zxhhyj.level.gradle.LevelExtension
 import com.vanniktech.maven.publish.DeploymentValidation
 import com.vanniktech.maven.publish.JavadocJar
 import com.vanniktech.maven.publish.KotlinMultiplatform
@@ -19,9 +20,40 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.compose.multiplatform) apply false
     alias(libs.plugins.maven.publish) apply false
+    alias(libs.plugins.level) apply false
 }
 
-val semVerPattern = Regex("(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)(?:0[1-9]|[1-9][0-9])|-SNAPSHOT)?")
+subprojects {
+    val attachLevel: () -> Unit = {
+        if (!plugins.hasPlugin("com.zxhhyj.level")) {
+            apply(plugin = "com.zxhhyj.level")
+            dependencies {
+                add("levelImplementation", libs.level.rule.noSwallowCancellation)
+                add("levelImplementation", libs.level.rule.noGlobalScope)
+                add("levelImplementation", libs.level.rule.nonCancellableCleanup)
+                add("levelImplementation", libs.level.rule.noCatchThrowable)
+                add("levelImplementation", libs.level.rule.noDivByZero)
+                add("levelImplementation", libs.level.rule.requireAndCheck)
+            }
+
+            extensions.configure<LevelExtension>("level") {
+                rules {
+                    enable("com.zxhhyj.level.rules.coroutines.NoSwallowCancellationRule.noSwallowCancellation")
+                    enable("com.zxhhyj.level.rules.coroutines.NoGlobalScopeRule.noGlobalScope")
+                    enable("com.zxhhyj.level.rules.coroutines.NonCancellableCleanupRule.nonCancellableCleanup")
+                    enable("com.zxhhyj.level.rules.safety.NoCatchThrowableRule.noCatchThrowable")
+                    enable("com.zxhhyj.level.rules.safety.NoDivByZeroRule.noDivByZero")
+                    enable("com.zxhhyj.level.rules.safety.RequireAndCheckRule.requireAndCheck")
+                }
+            }
+        }
+    }
+    plugins.withId("org.jetbrains.kotlin.multiplatform") { attachLevel() }
+    plugins.withId("org.jetbrains.kotlin.jvm") { attachLevel() }
+    plugins.withId("org.jetbrains.kotlin.android") { attachLevel() }
+}
+
+val semVerPattern = Regex("(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)\\.[1-9][0-9]*)?")
 
 // 发布版本取 tag；本地构建回退到 0.0.0，不再把发布号写进 gradle.properties。
 // Release version comes from the tag; local builds fall back to 0.0.0.
@@ -38,17 +70,16 @@ fun releaseVersionFromTag(): String? =
 
 val prismVersionName = releaseVersionFromTag() ?: "0.0.0"
 require(semVerPattern.matches(prismVersionName)) {
-    "version must use MAJOR.MINOR.PATCH with optional -alphaNN/-betaNN/-rcNN (01..99) or -SNAPSHOT: $prismVersionName"
+    "version must use MAJOR.MINOR.PATCH with optional -alpha.N/-beta.N/-rc.N: $prismVersionName"
 }
 
 fun versionCodeOf(version: String): Int {
-    val match = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)(?:-(alpha|beta|rc)(\\d+)|-(SNAPSHOT))?$").matchEntire(version)
+    val match = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)(?:-(alpha|beta|rc)\\.(\\d+))?$").matchEntire(version)
         ?: error("Cannot derive versionCode from $version")
     val major = match.groupValues[1].toInt()
     val minor = match.groupValues[2].toInt()
     val patch = match.groupValues[3].toInt()
     val stage = when {
-        match.groupValues[6] == "SNAPSHOT" -> 0
         match.groupValues[4] == "alpha" -> 1
         match.groupValues[4] == "beta" -> 2
         match.groupValues[4] == "rc" -> 3
@@ -177,11 +208,7 @@ if (stagingRepository != null) {
             val groupDirectory = releaseRepository.resolve("com/zxhhyj")
             val actualArtifacts = groupDirectory.listFiles().orEmpty().filter { artifact ->
                 val versionDir = artifact.resolve(releaseVersion)
-                if (releaseVersion.endsWith("-SNAPSHOT")) {
-                    versionDir.listFiles().orEmpty().any { it.isFile && it.name.endsWith(".pom") && it.length() > 0 }
-                } else {
-                    versionDir.resolve("${artifact.name}-$releaseVersion.pom").let { it.isFile && it.length() > 0 }
-                }
+                versionDir.resolve("${artifact.name}-$releaseVersion.pom").let { it.isFile && it.length() > 0 }
             }.map { it.name }.toSet()
             check(actualArtifacts == expectedArtifacts) { "Unexpected staged Prism artifacts: $actualArtifacts; expected $expectedArtifacts" }
             logger.lifecycle("Verified ${actualArtifacts.size} Prism Maven coordinates")

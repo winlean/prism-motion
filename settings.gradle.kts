@@ -14,6 +14,12 @@ pluginManagement {
         }
         mavenCentral()
         gradlePluginPortal()
+        maven("https://winlean.github.io/level") {
+            content {
+                includeGroup("com.zxhhyj")
+                includeGroup("com.zxhhyj.level")
+            }
+        }
     }
 }
 
@@ -39,6 +45,12 @@ dependencyResolutionManagement {
             maven("https://maven-central.storage-download.googleapis.com/maven2")
         }
         mavenCentral()
+        maven("https://winlean.github.io/level") {
+            content {
+                includeGroup("com.zxhhyj")
+                includeGroup("com.zxhhyj.level")
+            }
+        }
     }
 }
 

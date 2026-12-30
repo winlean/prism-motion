@@ -138,7 +138,8 @@ public object Ktx {
     }
 
     private fun align(value: Int, alignment: Int): Int =
-        (value + alignment - 1) / alignment * alignment
+        if (alignment <= 0) throw IllegalArgumentException("Alignment must be positive") else
+            (value + alignment - 1) / alignment * alignment
 
     private fun putInt(target: ByteArray, offset: Int, value: Int) {
         for (i in 0 until 4) target[offset + i] = ((value shr (8 * i)) and 0xFF).toByte()

@@ -1,3 +1,8 @@
+@file:Suppress("level:noSwallowCancellation", "level:nonCancellableCleanup")
+
+// 测试代码需要模拟取消与清理收口行为以断言资源所有权，故在测试文件局部豁免这两条规则。
+// Tests simulate cancellation and cleanup finalization to assert resource ownership; these two rules are locally suppressed in test files.
+
 package com.zxhhyj.prism.motion.compose
 
 import com.zxhhyj.prism.motion.PrismMotionCachePolicy

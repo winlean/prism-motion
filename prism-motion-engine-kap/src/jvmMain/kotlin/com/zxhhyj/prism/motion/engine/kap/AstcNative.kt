@@ -154,6 +154,9 @@ internal object AstcNative {
 
     /** 缺库才返回 null，原生解码失败必须报错。 / Only a missing library returns null; native errors propagate. */
     @Synchronized
+    // 解码失败时清理原生缓存，清理自身的任意 Throwable 作为 suppressed 附加，不能掩盖原始失败。
+    // Decode failure cleans native cache; any cleanup Throwable is attached as suppressed without masking the primary failure.
+    @Suppress("level:noCatchThrowable")
     fun decode(
         blocks: ByteArray,
         width: Int,
@@ -221,6 +224,9 @@ internal object AstcNative {
         }
 
         companion object {
+            // 原生资源创建失败时逐个关闭已创建资源，清理异常作为 suppressed 附加，不能掩盖原始失败。
+            // Native decoder creation closes already-created resources on failure; cleanup failures are attached as suppressed without masking the primary failure.
+            @Suppress("level:noCatchThrowable")
             fun create(library: Lib, layout: Layout): Decoder {
                 val resources = ArrayList<AutoCloseable>()
                 fun <T : AutoCloseable> own(resource: T): T = resource.also { resources += it }
@@ -267,9 +273,16 @@ internal object AstcNative {
     }
 
     private fun checkStatus(library: Lib, operation: String, status: Int) {
-        check(status == 0) { "$operation failed ($status): ${library.astcenc_get_error_string(status) ?: "unknown ASTC error"}" }
+        if (status != 0) {
+            throw IllegalStateException(
+                "$operation failed ($status): ${library.astcenc_get_error_string(status) ?: "unknown ASTC error"}"
+            )
+        }
     }
 
+    // 资源释放必须遍历全部资源并聚合任意 Throwable，避免遗漏后续释放。
+    // Resource release must visit every resource and aggregate any Throwable so later releases are not skipped.
+    @Suppress("level:noCatchThrowable")
     private fun closeResources(resources: List<AutoCloseable>) {
         var failure: Throwable? = null
         for (resource in resources.asReversed()) {

@@ -1,3 +1,8 @@
+@file:Suppress("level:noCatchThrowable", "level:noSwallowCancellation", "level:nonCancellableCleanup")
+
+// 动画加载器需要在取消和失败时完成资源回收与状态收口，统一捕获清理异常并保证取消语义不被吞掉，故局部豁免这三条规则。
+// The loader must complete resource cleanup and state finalization on cancellation/failure, aggregating cleanup failures while preserving cancellation semantics; these rules are locally suppressed.
+
 package com.zxhhyj.prism.motion.compose
 
 import com.zxhhyj.prism.motion.PrismMotionCachePolicy

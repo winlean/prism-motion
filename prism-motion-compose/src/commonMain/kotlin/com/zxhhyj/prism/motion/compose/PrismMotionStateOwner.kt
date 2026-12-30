@@ -50,7 +50,7 @@ internal class PrismMotionStateOwner(
         } catch (cancelled: CancellationException) {
             dispose()
             throw cancelled
-        } catch (error: Throwable) {
+        } catch (error: Exception) {
             dispose()
             state = failed(error)
         }

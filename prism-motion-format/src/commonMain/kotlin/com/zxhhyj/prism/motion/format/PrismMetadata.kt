@@ -78,6 +78,9 @@ public data class PrismAssetDescriptor(
 }
 
 private fun durationMillis(frameCount: Int, numerator: Int, denominator: Int): Long {
+    if (numerator <= 0 || denominator <= 0) {
+        throw IllegalArgumentException("Prism FPS terms must be positive Int values")
+    }
     val scaledFrames = frameCount.toLong() * denominator.toLong()
     val wholeSeconds = scaledFrames / numerator
     val fractionalMillis = (scaledFrames % numerator) * 1_000L / numerator

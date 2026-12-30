@@ -17,6 +17,7 @@ robolectric = "4.18.1"
 kap = "1.0.0-alpha02"
 vap = "1.0.0-alpha02"
 maven-publish = "0.37.0"
+level = "0.1.0-alpha.1"
 
 [libraries]
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "compose-bom" }
@@ -35,6 +36,12 @@ junit = { group = "junit", name = "junit", version.ref = "junit" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 kap-compose = { module = "com.zxhhyj:kap-compose", version.ref = "kap" }
 vap-compose = { module = "com.zxhhyj:vap-compose", version.ref = "vap" }
+level-rule-noSwallowCancellation = { module = "com.zxhhyj:level-rule-no-swallow-cancellation", version.ref = "level" }
+level-rule-noGlobalScope = { module = "com.zxhhyj:level-rule-no-global-scope", version.ref = "level" }
+level-rule-nonCancellableCleanup = { module = "com.zxhhyj:level-rule-non-cancellable-cleanup", version.ref = "level" }
+level-rule-noCatchThrowable = { module = "com.zxhhyj:level-rule-no-catch-throwable", version.ref = "level" }
+level-rule-noDivByZero = { module = "com.zxhhyj:level-rule-no-div-by-zero", version.ref = "level" }
+level-rule-requireAndCheck = { module = "com.zxhhyj:level-rule-require-and-check", version.ref = "level" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
@@ -46,3 +53,4 @@ kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref 
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose-multiplatform" }
 maven-publish = { id = "com.vanniktech.maven.publish.base", version.ref = "maven-publish" }
+level = { id = "com.zxhhyj.level", version.ref = "level" }

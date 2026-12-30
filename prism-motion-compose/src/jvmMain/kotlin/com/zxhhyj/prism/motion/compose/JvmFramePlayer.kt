@@ -88,8 +88,10 @@ internal class JvmFrameTimeline(private val frameCount: Int, private val fps: In
     private fun saturatingAdd(left: Long, right: Long): Long =
         if (right > Long.MAX_VALUE - left) Long.MAX_VALUE else left + right
 
-    private fun saturatingMultiply(left: Long, right: Long): Long =
-        if (left > Long.MAX_VALUE / right) Long.MAX_VALUE else left * right
+    private fun saturatingMultiply(left: Long, right: Long): Long {
+        if (right <= 0L) return 0L
+        return if (left > Long.MAX_VALUE / right) Long.MAX_VALUE else left * right
+    }
 
     private companion object {
         const val NANOS_PER_SECOND = 1_000_000_000L
@@ -230,6 +232,7 @@ public abstract class JvmFrameResource(
     override fun detach(): Unit = onOutputDetached(outputEpoch)
 
     override fun setRepeatCount(repeatCount: Int) {
+        require(repeatCount >= -1) { "repeatCount must be -1 or nonnegative" }
         timeline.setRepeatCount(repeatCount)
     }
 

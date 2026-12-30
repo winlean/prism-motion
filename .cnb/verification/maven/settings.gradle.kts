@@ -36,8 +36,8 @@ fun requiredRepositoryUrl(name: String): URI {
 val prismVersion = requireNotNull(providers.gradleProperty("prismVersion").orNull?.takeIf { it.isNotBlank() }) {
     "Provide -PprismVersion=<version from the root manifest or release CI>"
 }
-require(Regex("(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)(?:0[1-9]|[1-9][0-9])|-SNAPSHOT)?").matches(prismVersion)) {
-    "prismVersion must use SemVer with optional -alphaNN/-betaNN/-rcNN (01..99) or -SNAPSHOT"
+require(Regex("(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)\\.[1-9][0-9]*)?").matches(prismVersion)) {
+    "prismVersion must use SemVer with optional -alpha.N/-beta.N/-rc.N"
 }
 val prismRepository = requiredRepositoryUrl("prismRepositoryUrl")
 val sdkRepository = requiredRepositoryUrl("sdkRepositoryUrl")
